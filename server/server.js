@@ -18,6 +18,7 @@ import { streamMiniMaxSentences } from './core/llm/streamChat.js';
 import { attachRealtime } from './core/realtime/QwenRealtimeProxy.js';
 import { privacyHtml, termsHtml, supportHtml } from './legal.js';
 import { collectStats, adminHtml } from './admin.js';
+import { recordEvent } from './core/Events.js';
 
 const brain = createBrain();
 const voice = createVoiceEngine();
@@ -89,6 +90,12 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && p === '/api/config') {
     return sendJson(res, 200, { engine: config.engine, brain: brain.name, voice: voice.name });
+  }
+
+  // 漏斗埋点 + 客户端报错。永远回 204：埋点失败不该让客户端有任何感知
+  if (req.method === 'POST' && p === '/api/event') {
+    try { recordEvent(await readBody(req)); } catch {}
+    res.writeHead(204); return res.end();
   }
 
   if (req.method === 'GET' && p === '/api/companions') {

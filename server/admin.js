@@ -4,9 +4,10 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ROOT } from './config.js';
+import { eventStats } from './core/Events.js';
 
 const DIR = resolve(ROOT, 'data', 'memory');
-const FREE_SECONDS = 300; // 与 app 端 billing.FREE_SECONDS 一致
+const FREE_SECONDS = 120; // 与 app 端 billing.FREE_SECONDS 一致（App 早就从 5 分钟改成 2 分钟了）
 
 const readJson = (p, fb) => { try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return fb; } };
 const dayKey = (d) => new Date(d).toISOString().slice(0, 10);
@@ -106,10 +107,11 @@ export function collectStats() {
     funnel: [
       { label: 'Devices seen', value: all.length },
       { label: 'Made a call', value: withCalls.length },
-      { label: 'Used up free 5 min', value: usedUpFree },
+      { label: 'Used up free 2 min', value: usedUpFree },
       { label: 'Came back (2+ calls)', value: returned },
     ],
     days,
+    events: { all: eventStats(0), d28: eventStats(28) },
     regions: tally(all.map((u) => countryOf(u))),   // 国家（设备语言里的地区码，回退时区大区）
     locales: tally(all.map((u) => u.locale || '')), // 系统语言
     topCompanions: [...compCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, n]) => ({ id, calls: n })),
@@ -131,6 +133,18 @@ export function adminHtml(s) {
     const pct = top ? Math.round((f.value / top) * 100) : 0;
     return `<div class="frow"><div class="flabel">${f.label}</div><div class="ftrack"><div class="ffill" style="width:${Math.max(2, pct)}%"></div></div><div class="fval">${f.value} <em>${pct}%</em></div></div>`;
   }).join('');
+  const funnelRows = (rows) => {
+    const t0 = rows[0] ? rows[0].value : 0;
+    return rows.map((f, i) => {
+      const pct = t0 ? Math.round((f.value / t0) * 100) : 0;
+      const prev = i ? rows[i - 1].value : 0;
+      const step = i && prev ? ' · ' + Math.round((f.value / prev) * 100) + '% of prev' : '';
+      return `<div class="frow"><div class="flabel">${f.label}</div><div class="ftrack"><div class="ffill" style="width:${Math.max(2, pct)}%"></div></div><div class="fval">${f.value} <em>${pct}%${step}</em></div></div>`;
+    }).join('');
+  };
+  const ev = s.events || { all: { cohort: 0, funnel: [], errors: [] }, d28: { cohort: 0, funnel: [], errors: [] } };
+  const esc = (x) => String(x).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const errRows = ev.all.errors.map((e) => `<tr><td>${esc(e.key)}</td><td class="num">${e.n}</td><td class="dim">${esc(e.v)}</td><td class="dim">${new Date(e.last).toISOString().slice(5, 16).replace('T', ' ')}</td></tr>`).join('') || '<tr><td colspan="4" class="dim">No errors reported</td></tr>';
   const comps = s.topCompanions.map((c) => `<tr><td>${c.id}</td><td class="num">${c.calls}</td></tr>`).join('') || '<tr><td colspan="2" class="dim">No data yet</td></tr>';
   const tallyRows = (rows, total) => (rows || []).map((r) => {
     const pct = total ? Math.round((r.n / total) * 100) : 0;
@@ -163,7 +177,7 @@ h2{font-size:15px;margin:30px 0 12px;color:#C9C2E0}
 .flabel{width:190px;font-size:13px;color:#B7B0CC}
 .ftrack{flex:1;height:26px;background:rgba(255,255,255,.05);border-radius:8px;overflow:hidden}
 .ffill{height:100%;background:linear-gradient(90deg,#6366F1,#A855F7,#EC4899);border-radius:8px}
-.fval{width:96px;text-align:right;font-weight:700}
+.fval{width:190px;text-align:right;font-weight:700}
 .fval em{font-style:normal;color:#8A82A6;font-weight:500;font-size:12px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid rgba(255,255,255,.06)}
@@ -187,6 +201,10 @@ th{color:#9A92B8;font-weight:600;font-size:11.5px;text-transform:uppercase}
 </div>
 
 <h2>Activation funnel</h2><div class="panel">${funnel || '<div class="dim">No data yet</div>'}</div>
+
+<h2>Step-by-step funnel <span style="color:#6B6486;font-weight:400">(devices first seen in last 28 days: ${ev.d28.cohort} · tracking started Dec 2026)</span></h2><div class="panel">${funnelRows(ev.d28.funnel) || '<div class="dim">No data yet</div>'}<div class="dim" style="font-size:12px;margin-top:8px">Call failed to connect: ${ev.d28.callFail} devices · JS error: ${ev.d28.jsError} devices</div></div>
+
+<h2>Client errors</h2><div class="panel"><table><tr><th>Error</th><th class="num">Count</th><th>Version</th><th>Last (UTC)</th></tr>${errRows}</table></div>
 
 <h2>Calls per day (30d)</h2><div class="panel"><div class="chart">${bars}</div></div>
 
