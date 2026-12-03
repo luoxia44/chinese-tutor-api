@@ -309,7 +309,8 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/admin') {
       const key = process.env.ADMIN_KEY || '';
       if (!key) { res.writeHead(404); return res.end('not found'); }
-      if (url.searchParams.get('k') !== key) { res.writeHead(401, { 'Content-Type': 'text/plain' }); return res.end('unauthorized'); }
+      // 密钥也可以放在 x-admin-key 请求头里：脚本读数据时不必把它写进 URL（URL 会进日志和浏览器历史）
+      if (url.searchParams.get('k') !== key && req.headers['x-admin-key'] !== key) { res.writeHead(401, { 'Content-Type': 'text/plain' }); return res.end('unauthorized'); }
       const stats = collectStats();
       if (url.searchParams.get('format') === 'json') return sendJson(res, 200, stats);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
