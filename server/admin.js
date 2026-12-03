@@ -202,7 +202,7 @@ th{color:#9A92B8;font-weight:600;font-size:11.5px;text-transform:uppercase}
 
 <h2>Activation funnel</h2><div class="panel">${funnel || '<div class="dim">No data yet</div>'}</div>
 
-<h2>Step-by-step funnel <span style="color:#6B6486;font-weight:400">(devices first seen in last 28 days: ${ev.d28.cohort} · tracking started Dec 2026)</span></h2><div class="panel">${funnelRows(ev.d28.funnel) || '<div class="dim">No data yet</div>'}<div class="dim" style="font-size:12px;margin-top:8px">Call failed to connect: ${ev.d28.callFail} devices · JS error: ${ev.d28.jsError} devices</div></div>
+<h2>Step-by-step funnel <span style="color:#6B6486;font-weight:400">(devices first seen in last 28 days: ${ev.d28.cohort} · tracking started Dec 2026)</span></h2><div class="panel">${funnelRows(ev.d28.funnel) || '<div class="dim">No data yet</div>'}<div class="dim" style="font-size:12px;margin-top:8px">Call failed to connect: ${ev.d28.callFail} devices · JS error: ${ev.d28.jsError} devices · Used the hint button: ${ev.d28.hintTap || 0} devices</div></div>
 
 <h2>Client errors</h2><div class="panel"><table><tr><th>Error</th><th class="num">Count</th><th>Version</th><th>Last (UTC)</th></tr>${errRows}</table></div>
 

@@ -14,6 +14,7 @@ import { createBrain } from './core/llm/Brain.js';
 import { createVoiceEngine } from './core/voice/VoiceEngine.js';
 import { Summarizer } from './core/llm/Summarizer.js';
 import { Coach } from './core/llm/Coach.js';
+import { Hinter } from './core/llm/Hinter.js';
 import { streamMiniMaxSentences } from './core/llm/streamChat.js';
 import { attachRealtime } from './core/realtime/QwenRealtimeProxy.js';
 import { privacyHtml, termsHtml, supportHtml } from './legal.js';
@@ -24,6 +25,7 @@ const brain = createBrain();
 const voice = createVoiceEngine();
 const summarizer = new Summarizer();
 const coach = new Coach();
+const hinter = new Hinter();
 
 const PUBLIC = resolve(ROOT, 'public');
 const AVATARS = resolve(ROOT, 'avatars');
@@ -90,6 +92,14 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && p === '/api/config') {
     return sendJson(res, 200, { engine: config.engine, brain: brain.name, voice: voice.name });
+  }
+
+  // 通话中的"我该说什么"：根据最近几句对话给 3 句可以接的话
+  if (req.method === 'POST' && p === '/api/hint') {
+    const { companionId, transcript, lang = 'en' } = await readBody(req);
+    const c = CompanionRepository.byId(companionId);
+    if (!c) return sendJson(res, 404, { error: 'companion not found' });
+    return sendJson(res, 200, { hints: await hinter.suggest({ companion: c, transcript, lang }) });
   }
 
   // 漏斗埋点 + 客户端报错。永远回 204：埋点失败不该让客户端有任何感知

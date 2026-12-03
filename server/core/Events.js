@@ -27,7 +27,7 @@ export const FUNNEL = [
   ['purchase_tap', 'Tapped a plan'],
   ['purchase_ok', 'Subscribed'],
 ];
-const KNOWN = new Set([...FUNNEL.map((f) => f[0]), 'call_fail', 'js_error']);
+const KNOWN = new Set([...FUNNEL.map((f) => f[0]), 'call_fail', 'js_error', 'hint_tap']);
 const MAX_ERRORS = 80;
 
 let db = null;
@@ -94,6 +94,7 @@ export function eventStats(days = 0) {
     funnel,
     callFail: count('call_fail'),
     jsError: count('js_error'),
+    hintTap: count('hint_tap'),
     errors: [...byMsg.values()].sort((a, b) => b.n - a.n).slice(0, 15),
   };
 }
