@@ -27,7 +27,10 @@ export const FUNNEL = [
   ['purchase_tap', 'Tapped a plan'],
   ['purchase_ok', 'Subscribed'],
 ];
-const KNOWN = new Set([...FUNNEL.map((f) => f[0]), 'call_fail', 'js_error', 'hint_tap']);
+const EXTRA = ['call_fail', 'js_error', 'hint_tap', 'trial_start', 'review_start', 'review_done', 'winback_view', 'winback_keep', 'cancel_reason'];
+const KNOWN = new Set([...FUNNEL.map((f) => f[0]), ...EXTRA]);
+// 挽留卡上"为什么取消"的固定选项。只收这几个值，不收自由文本
+const REASONS = new Set(['price', 'time', 'progress', 'bugs', 'trying']);
 const MAX_ERRORS = 80;
 
 let db = null;
@@ -70,6 +73,13 @@ export function recordEvent({ userId, ev, v, msg, old }) {
     d.errors.push({ t: now, uid: userId.slice(0, 12), ev, v: u.v || '', msg: String(msg).slice(0, 400) });
     if (d.errors.length > MAX_ERRORS) d.errors = d.errors.slice(-MAX_ERRORS);
   }
+  if (ev === 'cancel_reason' && REASONS.has(msg)) {
+    if (!d.reasons || typeof d.reasons !== 'object') d.reasons = {};
+    // 一台设备只记最后一次的理由：同一个人反复取消不该把某个理由刷高
+    if (u.reason && d.reasons[u.reason] > 0) d.reasons[u.reason] -= 1;
+    u.reason = msg;
+    d.reasons[msg] = (d.reasons[msg] || 0) + 1;
+  }
   flushSoon();
   return true;
 }
@@ -95,6 +105,12 @@ export function eventStats(days = 0) {
     callFail: count('call_fail'),
     jsError: count('js_error'),
     hintTap: count('hint_tap'),
+    trialStart: count('trial_start'),
+    reviewStart: count('review_start'),
+    reviewDone: count('review_done'),
+    winbackView: count('winback_view'),
+    winbackKeep: count('winback_keep'),
+    cancelReasons: d.reasons || {},
     errors: [...byMsg.values()].sort((a, b) => b.n - a.n).slice(0, 15),
   };
 }
