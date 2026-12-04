@@ -24,7 +24,7 @@ import { MemoryStore } from '../memory/MemoryStore.js';
 // ⚠️ Cherry 在 flash 上报 "Voice 'Cherry' is not supported"（response 阶段 400 → 全程无声，像断线）——勿加回。
 const YOUNG_F = ['Tina', 'Serena'];
 const hashIdx = (s, n) => { let h = 0; for (let i = 0; i < (s || '').length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h % n; };
-const VOICE_FOR = (companion) => {
+export const VOICE_FOR = (companion) => {
   if (process.env.QWEN_VOICE) return process.env.QWEN_VOICE; // 测试用：固定音色覆盖
   const isQwen3 = /qwen3/i.test(config.qwen.model || '');
   const id = companion.identity || {};

@@ -16,7 +16,8 @@ import { Summarizer } from './core/llm/Summarizer.js';
 import { Coach } from './core/llm/Coach.js';
 import { Hinter } from './core/llm/Hinter.js';
 import { streamMiniMaxSentences } from './core/llm/streamChat.js';
-import { attachRealtime } from './core/realtime/QwenRealtimeProxy.js';
+import { attachRealtime, VOICE_FOR } from './core/realtime/QwenRealtimeProxy.js';
+import { synthesizePhrase, phraseTtsAvailable } from './core/voice/QwenPhraseTts.js';
 import { privacyHtml, termsHtml, supportHtml } from './legal.js';
 import { collectStats, adminHtml } from './admin.js';
 import { recordEvent } from './core/Events.js';
@@ -29,9 +30,9 @@ const hinter = new Hinter();
 
 // ── 点读发音（/api/tts）的缓存与限流 ──
 // 进程内存就够：同一句话被反复点的概率很高（闪卡、任务示范句人人都一样），
-// 重启丢了也只是多合成一次。每条 mp3 约 20–40KB，400 条封顶十几 MB。
+// 重启丢了也只是多合成一次。千问回的是 wav，一句 90–170KB，150 条封顶二十几 MB。
 const TTS_MAX_CHARS = 80;
-const TTS_CACHE_MAX = 400;
+const TTS_CACHE_MAX = 150;
 const TTS_DAILY = 200;            // 每台设备每天最多新合成这么多句（命中缓存的不算）
 const ttsCache = new Map();
 const ttsQuota = new Map();       // userId → { day, n }
@@ -123,18 +124,20 @@ async function handleApi(req, res, url) {
   // 用角色自己的音色念——用户在通话里听到的是谁，回看时就还是谁。
   // 这是个公开接口而且每次合成都花钱，所以三道闸：只收短的中文句子、每台设备每天有上限、同一句话只合成一次。
   if (req.method === 'POST' && p === '/api/tts') {
-    const { userId = '', companionId, text, slow = false } = await readBody(req);
+    const { userId = '', companionId, text } = await readBody(req);
     const clean = String(text || '').replace(/\s+/g, ' ').trim();
     if (!clean || clean.length > TTS_MAX_CHARS || !/[一-鿿]/.test(clean)) return sendJson(res, 400, { error: 'bad_text' });
     if (!userId || typeof userId !== 'string' || userId.length > 64) return sendJson(res, 400, { error: 'bad_user' });
     const c = CompanionRepository.byId(companionId);
-    const voiceId = (c && c.voiceId) || 'female-tianmei';
-    const key = voiceId + '|' + (slow ? 's' : 'n') + '|' + clean;
+    // 线上走千问（跟通话同一套音色）；本地只配了 MiniMax 时退回 MiniMax
+    const useQwen = phraseTtsAvailable();
+    const voiceId = useQwen ? (c ? VOICE_FOR(c) : 'Serena') : ((c && c.voiceId) || 'female-tianmei');
+    const key = voiceId + '|' + clean;
     const hit = ttsCache.get(key);
     if (hit) { ttsCache.delete(key); ttsCache.set(key, hit); return sendJson(res, 200, { audio: hit }); } // 命中的挪到队尾 = LRU
     if (!ttsAllow(userId)) return sendJson(res, 429, { error: 'daily_limit' });
     try {
-      const audio = await voice.synthesize(clean, voiceId, { speechRate: slow ? 'xslow' : 'normal' });
+      const audio = useQwen ? await synthesizePhrase(clean, voiceId) : await voice.synthesize(clean, voiceId, { speechRate: 'normal' });
       if (!audio || !audio.audioBase64) return sendJson(res, 502, { error: 'tts_empty' });
       ttsCache.set(key, audio);
       if (ttsCache.size > TTS_CACHE_MAX) ttsCache.delete(ttsCache.keys().next().value);
