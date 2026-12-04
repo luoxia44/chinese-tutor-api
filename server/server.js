@@ -27,6 +27,23 @@ const summarizer = new Summarizer();
 const coach = new Coach();
 const hinter = new Hinter();
 
+// ── 点读发音（/api/tts）的缓存与限流 ──
+// 进程内存就够：同一句话被反复点的概率很高（闪卡、任务示范句人人都一样），
+// 重启丢了也只是多合成一次。每条 mp3 约 20–40KB，400 条封顶十几 MB。
+const TTS_MAX_CHARS = 80;
+const TTS_CACHE_MAX = 400;
+const TTS_DAILY = 200;            // 每台设备每天最多新合成这么多句（命中缓存的不算）
+const ttsCache = new Map();
+const ttsQuota = new Map();       // userId → { day, n }
+function ttsAllow(userId) {
+  const day = new Date().toISOString().slice(0, 10);
+  if (ttsQuota.size > 20000) ttsQuota.clear(); // 防止被随机 userId 撑爆内存
+  const q = ttsQuota.get(userId);
+  if (!q || q.day !== day) { ttsQuota.set(userId, { day, n: 1 }); return true; }
+  if (q.n >= TTS_DAILY) return false;
+  q.n += 1; return true;
+}
+
 const PUBLIC = resolve(ROOT, 'public');
 const AVATARS = resolve(ROOT, 'avatars');
 
@@ -100,6 +117,32 @@ async function handleApi(req, res, url) {
     const c = CompanionRepository.byId(companionId);
     if (!c) return sendJson(res, 404, { error: 'companion not found' });
     return sendJson(res, 200, { hints: await hinter.suggest({ companion: c, transcript, lang }) });
+  }
+
+  // 点一下听发音：知识本 / 闪卡 / 收获屏 / 角色详情页里的任何一句中文。
+  // 用角色自己的音色念——用户在通话里听到的是谁，回看时就还是谁。
+  // 这是个公开接口而且每次合成都花钱，所以三道闸：只收短的中文句子、每台设备每天有上限、同一句话只合成一次。
+  if (req.method === 'POST' && p === '/api/tts') {
+    const { userId = '', companionId, text, slow = false } = await readBody(req);
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length > TTS_MAX_CHARS || !/[一-鿿]/.test(clean)) return sendJson(res, 400, { error: 'bad_text' });
+    if (!userId || typeof userId !== 'string' || userId.length > 64) return sendJson(res, 400, { error: 'bad_user' });
+    const c = CompanionRepository.byId(companionId);
+    const voiceId = (c && c.voiceId) || 'female-tianmei';
+    const key = voiceId + '|' + (slow ? 's' : 'n') + '|' + clean;
+    const hit = ttsCache.get(key);
+    if (hit) { ttsCache.delete(key); ttsCache.set(key, hit); return sendJson(res, 200, { audio: hit }); } // 命中的挪到队尾 = LRU
+    if (!ttsAllow(userId)) return sendJson(res, 429, { error: 'daily_limit' });
+    try {
+      const audio = await voice.synthesize(clean, voiceId, { speechRate: slow ? 'xslow' : 'normal' });
+      if (!audio || !audio.audioBase64) return sendJson(res, 502, { error: 'tts_empty' });
+      ttsCache.set(key, audio);
+      if (ttsCache.size > TTS_CACHE_MAX) ttsCache.delete(ttsCache.keys().next().value);
+      return sendJson(res, 200, { audio });
+    } catch (e) {
+      console.warn('[tts] phrase synth failed:', e.message);
+      return sendJson(res, 502, { error: 'tts_failed' });
+    }
   }
 
   // 漏斗埋点 + 客户端报错。永远回 204：埋点失败不该让客户端有任何感知

@@ -41,5 +41,5 @@ export function resolveVoiceId(voiceId) {
 
 // Per-character speed nudge so the level's speechRate is reflected in the real voice too.
 export function speedFor(speechRate) {
-  return { slow: 0.85, normal: 1.0, fast: 1.15 }[speechRate] ?? 1.0;
+  return { xslow: 0.7, slow: 0.85, normal: 1.0, fast: 1.15 }[speechRate] ?? 1.0; // xslow：点读发音的慢速档
 }
