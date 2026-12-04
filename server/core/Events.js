@@ -27,7 +27,7 @@ export const FUNNEL = [
   ['purchase_tap', 'Tapped a plan'],
   ['purchase_ok', 'Subscribed'],
 ];
-const EXTRA = ['call_fail', 'js_error', 'hint_tap', 'trial_start', 'review_start', 'review_done', 'winback_view', 'winback_keep', 'cancel_reason', 'tts_play', 'transcript_open', 'recap_again'];
+const EXTRA = ['call_fail', 'js_error', 'hint_tap', 'trial_start', 'review_start', 'review_done', 'winback_view', 'winback_keep', 'cancel_reason', 'tts_play', 'transcript_open', 'recap_again', 'shop_open', 'shop_buy', 'quest_claim', 'chest_open', 'freeze_used'];
 const KNOWN = new Set([...FUNNEL.map((f) => f[0]), ...EXTRA]);
 // 挽留卡上"为什么取消"的固定选项。只收这几个值，不收自由文本
 const REASONS = new Set(['price', 'time', 'progress', 'bugs', 'trying']);
@@ -113,6 +113,7 @@ export function eventStats(days = 0) {
     ttsPlay: count('tts_play'),
     transcriptOpen: count('transcript_open'),
     recapAgain: count('recap_again'),
+    shopOpen: count('shop_open'), shopBuy: count('shop_buy'), questClaim: count('quest_claim'), chestOpen: count('chest_open'), freezeUsed: count('freeze_used'),
     cancelReasons: d.reasons || {},
     errors: [...byMsg.values()].sort((a, b) => b.n - a.n).slice(0, 15),
   };
