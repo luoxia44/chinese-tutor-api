@@ -15,6 +15,18 @@ const MODEL = process.env.QWEN_TTS_MODEL || 'qwen3-tts-flash';
 const VOICE_MAP = { Tina: 'Cherry', Harvey: 'Ethan' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 千问回的 wav 是流式写出来的：RIFF 和 data 两处长度都是 0x7FFFFFxx 的占位值，不是真实长度。
+// 浏览器能容忍，iOS 的 AVPlayer 不一定——所以在这里把两处长度改成真实值再下发。
+function fixWavHeader(buf) {
+  if (buf.length < 44 || buf.toString('latin1', 0, 4) !== 'RIFF') return buf;
+  const di = buf.indexOf('data', 12, 'latin1');
+  if (di < 0 || di + 8 > buf.length) return buf;
+  buf.writeUInt32LE(buf.length - 8, 4);
+  buf.writeUInt32LE(buf.length - di - 8, di + 4);
+  return buf;
+}
+const toAudio = (buf) => ({ audioBase64: fixWavHeader(buf).toString('base64'), mime: 'audio/wav' });
+
 export const phraseTtsAvailable = () => !!config.qwen.apiKey;
 
 /** @returns {Promise<{audioBase64:string, mime:string}|null>} */
@@ -31,11 +43,11 @@ export async function synthesizePhrase(text, realtimeVoice) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`qwen tts ${r.status}: ${String(j.message || '').slice(0, 160)}`);
     const a = j.output && j.output.audio;
-    if (a && a.data) return { audioBase64: a.data, mime: 'audio/wav' };
+    if (a && a.data) return toAudio(Buffer.from(a.data, 'base64'));
     if (!a || !a.url) return null;
     const d = await fetch(a.url, { signal: AbortSignal.timeout(9000) });
     if (!d.ok) throw new Error('qwen tts download ' + d.status);
-    return { audioBase64: Buffer.from(await d.arrayBuffer()).toString('base64'), mime: 'audio/wav' };
+    return toAudio(Buffer.from(await d.arrayBuffer()));
   }
   return null;
 }
